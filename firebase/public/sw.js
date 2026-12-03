@@ -1,5 +1,5 @@
 /* Maré: funcionamento offline e avisos no celular */
-const C = "mare-v2";
+const C = "mare-v3";
 const SHELL = ["./", "./index.html", "./app.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/badge-96.png", "./icons/favicon.png"];
 
 self.addEventListener("install", e => {
