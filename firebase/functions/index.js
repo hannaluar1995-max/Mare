@@ -123,6 +123,11 @@ async function casaisComDados(fn) {
 exports.lembretesDiarios = onSchedule({ schedule: "0 9 * * *", timeZone: TZ }, async () => {
   const t = hoje();
   await casaisComDados(async (id, C, S) => {
+    // gravidez, período de cuidado depois de uma perda e espera da primeira menstruação: sem avisos do ciclo
+    const G = S.gest || {};
+    if (G.ativa) return;
+    if (S.luto && !S.luto.fim && t < S.luto.ate) return;
+    if (G.fim && G.fimData && !(S.last && S.last > G.fimData)) return;
     const x = ciclo(S, t);
     if (!x) return;
     const flowHoje = !!(S.logs && S.logs[t] && Array.isArray(S.logs[t].flow) && S.logs[t].flow.length);
@@ -178,8 +183,10 @@ exports.avisosDoCasal = onDocumentUpdated("casais/{id}", async ev => {
     await enviar(a.ele, "Alerta: libido alta hoje", "Ela marcou libido alta. Abra o Maré para ver as ideias.", "libido");
   // pedido novo dela: para ele
   const pa = a.pedido, pb = b.pedido;
-  if (a.ele && pa && pa.id && (!pb || pb.id !== pa.id))
-    await enviar(a.ele, `Ela pediu: ${txt(pa)}`, "Abra o Maré para responder.", "pedido");
+  if (a.ele && pa && pa.id && (!pb || pb.id !== pa.id)) {
+    if (pa.urg) await enviar(a.ele, "Emergência: ela precisa de você agora", txt(pa) || "Ligue para ela.", "emergencia");
+    else await enviar(a.ele, `Ela pediu: ${txt(pa)}`, "Abra o Maré para responder.", "pedido");
+  }
   const da = a.doEle || {}, db_ = b.doEle || {};
   // resposta dele: para ela
   if (da.visto && da.visto.em && (!db_.visto || db_.visto.em !== da.visto.em))
