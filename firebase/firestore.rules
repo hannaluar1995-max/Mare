@@ -33,6 +33,10 @@ service cloud.firestore {
         // Ele só pode escrever os recados e as respostas dele
         || (resource.data.ele == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doEle']))
+        // Ele pode sair do casal ao excluir a conta dele
+        || (resource.data.ele == request.auth.uid
+            && request.resource.data.ele == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ele', 'doEle']))
       );
       allow delete: if logado() && resource.data.ela == request.auth.uid;
     }

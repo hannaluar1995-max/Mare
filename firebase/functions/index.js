@@ -77,6 +77,19 @@ async function jaEnviado(casal, chave, t) {
   });
 }
 
+/* Casal LGBT+: troca "ele/ela" pelos nomes. Para quem acompanha, troca as formas de "ela"; para quem registra, as de "ele". */
+function N(C, para, s) {
+  const r = (C && C.resumo) || {}, d = (C && C.doEle) || {};
+  if (!r.lg || !s) return s;
+  const A = String(r.nm || "").trim().slice(0, 30), B = String(d.nome || "").trim().slice(0, 30);
+  if (para === "ele") {
+    if (!A) return s;
+    return s.replace(/\bDela\b/g, "De " + A).replace(/\bdela\b/g, "de " + A).replace(/\bEla\b/g, A).replace(/\bela\b/g, A);
+  }
+  return s.replace(/\bDele\b/g, B ? "De " + B : "Da sua parceria").replace(/\bdele\b/g, B ? "de " + B : "da sua parceria")
+    .replace(/\bEle\b/g, B || "Sua parceria").replace(/\bele\b/g, B || "sua parceria");
+}
+
 const plural = n => `${n} dia${n > 1 ? "s" : ""}`;
 const MSG = {
   tpm: {
@@ -141,8 +154,8 @@ exports.lembretesDiarios = onSchedule({ schedule: "0 9 * * *", timeZone: TZ }, a
     if (x.atraso >= 1 && x.atraso <= 29 && x.atraso % 2 === 1 && !flowHoje) ev.push(["atraso" + x.atraso, MSG.atraso.ela(x.atraso), MSG.atraso.ele(x.atraso)]);
     for (const [k, a, b] of ev) {
       if (await jaEnviado(id, k, t)) continue;
-      await enviar(C.ela, a[0], a[1], k);
-      if (C.ele) await enviar(C.ele, b[0], b[1], k);
+      await enviar(C.ela, N(C, "ela", a[0]), N(C, "ela", a[1]), k);
+      if (C.ele) await enviar(C.ele, N(C, "ele", b[0]), N(C, "ele", b[1]), k);
     }
   });
 });
@@ -167,7 +180,8 @@ exports.lembretesRemedios = onSchedule({ schedule: "*/15 * * * *", timeZone: TZ 
       const nome = String(pl.n || "remédio").slice(0, 40);
       if (await jaEnviado(id, `p${k}@${pl.t}`, t)) continue;
       await enviar(C.ela, `Hora de tomar: ${nome}`, "Depois de tomar, marque no Maré.", "p" + k);
-      if (C.ele) await enviar(C.ele, `Lembrete para ela: ${nome}`, "É a hora do remédio dela. Que tal lembrar com carinho?", "p" + k);
+      // Para a parceria vai só o horário, sem o nome do remédio (privacidade).
+      if (C.ele) await enviar(C.ele, N(C, "ele", "Lembrete para ela"), N(C, "ele", "É a hora do remédio dela. Que tal lembrar com carinho?"), "p" + k);
     }
   });
 });
@@ -180,18 +194,18 @@ exports.avisosDoCasal = onDocumentUpdated("casais/{id}", async ev => {
   const ra = a.resumo || {}, rb = b.resumo || {}, t = hoje(), id = ev.params.id;
   // libido alta: só para ele, uma vez por dia
   if (a.ele && ra.lib === true && ra.td === t && !(rb.lib === true && rb.td === t) && !(await jaEnviado(id, "libido", t)))
-    await enviar(a.ele, "Alerta: libido alta hoje", "Ela marcou libido alta. Abra o Maré para ver as ideias.", "libido");
+    await enviar(a.ele, "Alerta: libido alta hoje", N(a, "ele", "Ela marcou libido alta. Abra o Maré para ver as ideias."), "libido");
   // pedido novo dela: para ele
   const pa = a.pedido, pb = b.pedido;
   if (a.ele && pa && pa.id && (!pb || pb.id !== pa.id)) {
-    if (pa.urg) await enviar(a.ele, "Emergência: ela precisa de você agora", txt(pa) || "Ligue para ela.", "emergencia");
-    else await enviar(a.ele, `Ela pediu: ${txt(pa)}`, "Abra o Maré para responder.", "pedido");
+    if (pa.urg) await enviar(a.ele, N(a, "ele", "Emergência: ela precisa de você agora"), txt(pa) || N(a, "ele", "Ligue para ela."), "emergencia");
+    else await enviar(a.ele, `${N(a, "ele", "Ela pediu")}: ${txt(pa)}`, "Abra o Maré para responder.", "pedido");
   }
   const da = a.doEle || {}, db_ = b.doEle || {};
   // resposta dele: para ela
   if (da.visto && da.visto.em && (!db_.visto || db_.visto.em !== da.visto.em))
-    await enviar(a.ela, `Ele respondeu: ${txt(da.visto)}`, pa && pa.txt ? `Sobre o seu pedido: ${txt(pa)}` : "Abra o Maré para ver.", "resposta");
+    await enviar(a.ela, `${N(a, "ela", "Ele respondeu")}: ${txt(da.visto)}`, pa && pa.txt ? `Sobre o seu pedido: ${txt(pa)}` : "Abra o Maré para ver.", "resposta");
   // recado dele: para ela
   if (da.recado && da.recado.em && (!db_.recado || db_.recado.em !== da.recado.em))
-    await enviar(a.ela, "Recado dele", txt(da.recado), "recado");
+    await enviar(a.ela, N(a, "ela", "Recado dele"), txt(da.recado), "recado");
 });
