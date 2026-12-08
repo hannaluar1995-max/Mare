@@ -18,6 +18,11 @@ service cloud.firestore {
       allow read, write: if logado() && request.auth.uid == uid;
     }
 
+    // Horários dos lembretes de remédio (só os horários, sem nomes): cada um cuida dos seus.
+    match /lembretes/{uid} {
+      allow read, write: if logado() && request.auth.uid == uid;
+    }
+
     // Casal: o resumo que ele vê e os pedidos dela. Ela escreve; ele lê e responde em doEle.
     match /casais/{id} {
       allow create: if logado()

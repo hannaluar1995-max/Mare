@@ -238,7 +238,7 @@ try{const m=await Promise.all(["app","auth","firestore"].map(x=>import(FB+"fireb
 app=F.initializeApp(cfg);auth=F.getAuth(app);
 try{db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(e){db=F.getFirestore(app)}
 F.onAuthStateChanged(auth,u=>{onUser(u).catch(e=>{console.warn(e);msg="Não foi possível carregar seus dados. Verifique a internet e tente de novo.";mode="auth";render()})})}
-async function onUser(u){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];me=u;ready=false;CAS=null;E=null;lastCK="";lastP="";lastE="";S=DEF();notif="";
+async function onUser(u){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];me=u;ready=false;CAS=null;E=null;lastCK="";lastLS="";lastP="";lastE="";S=DEF();notif="";
 if(!u){mode="auth";render();return}
 mode="loading";render();
 const ud=await F.getDoc(F.doc(db,"usuarios",u.uid));
@@ -252,7 +252,7 @@ unsubs.push(F.onSnapshot(privRef,s=>{
 if(!s.exists()){if(s.metadata&&s.metadata.fromCache)return;const first=!ready;ready=true;lastP=JSON.stringify(S);const o=clone(S);qP=qP.then(()=>F.setDoc(privRef,o)).catch(e=>console.warn(e));pushE();if(first||!busy())render();return}
 const c=clone(s.data()),j=JSON.stringify(c),first=!ready;ready=true;let mudou=false;
 if(j!==lastP){lastP=j;S=Object.assign(DEF(),c);fix();mudou=true}
-pushE();if(first||(mudou&&!busy()))render()},e=>console.warn(e)));
+pushE();syncLemb();if(first||(mudou&&!busy()))render()},e=>console.warn(e)));
 unsubs.push(F.onSnapshot(casalRef,s=>{CAS=s.exists()?clone(s.data()):null;lastE=CAS&&CAS.resumo?canon(CAS.resumo):"";pushE();const k=JSON.stringify(Object.assign({},CAS,{resumo:null}));if(k!==lastCK){lastCK=k;if(!busy())render()}},e=>console.warn(e)));
 render()}
 function startEle(){mode="partner";role="ele";E=null;view="ciclo";
@@ -262,7 +262,12 @@ function buildE(){const t=today(),T={};EK.forEach(id=>{const a=G(t,id).filter(o=
 const temReg=d=>{const L=S.logs[d];return!!(L&&Object.values(L).some(v=>(Array.isArray(v)&&v.length)||(typeof v=="string"&&v)))};
 const ult=Object.keys(S.logs).filter(d=>d<=t&&temReg(d)).sort().pop()||"";
 return{reg:temReg(t),ult,last:S.last||"",starts:S.starts.slice(-8),cyc:CY(),modo:S.modo||"acompanhar",per:S.per,td:t,t:T,lib:G(t,"sex").includes("Libido alta"),pred:P,gest:gestOn()?gestResumo():null,luto:lutoOn()?{ate:S.luto.ate}:null,pos:posOn()?{ini:S.pos.ini,amamenta:S.pos.amamenta||""}:null,pausa:!gestOn()&&cicloPausa(),bb:bebeAte1(),lg:S.lgbt?1:0,nm:S.lgbt?String(S.nome||"").trim().slice(0,30):""}}
-function save(){if(mode!="owner"||!ready){render();return}const j=JSON.stringify(S);if(j!==lastP){lastP=j;const o=JSON.parse(j);qP=qP.then(()=>F.setDoc(privRef,o)).catch(e=>console.warn(e))}pushE();render()}
+/* lista de horários dos remédios (sem os nomes), usada pelo servidor para avisar só quem tem lembrete naquele horário */
+let lastLS="";
+const slotDe=t=>{const m=Math.ceil((+t.slice(0,2)*60+ +t.slice(3))/5)*5%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
+const slotsDe=p=>[...new Set((Array.isArray(p)?p:[]).filter(x=>x&&/^\d\d:\d\d$/.test(x.t||"")).map(x=>slotDe(x.t)))].sort();
+function syncLemb(){if(mode!="owner"||!ready||!me||!db)return;const sl=slotsDe(S.pills),k=JSON.stringify(sl)+"|"+casalId;if(k===lastLS)return;const primeira=!lastLS;lastLS=k;if(!sl.length&&primeira)return;const ref=F.doc(db,"lembretes",me.uid);Promise.resolve(sl.length?F.setDoc(ref,{slots:sl,casal:casalId,atualizado:Date.now()}):F.deleteDoc(ref)).catch(e=>console.warn(e))}
+function save(){if(mode!="owner"||!ready){render();return}const j=JSON.stringify(S);if(j!==lastP){lastP=j;const o=JSON.parse(j);qP=qP.then(()=>F.setDoc(privRef,o)).catch(e=>console.warn(e))}pushE();syncLemb();render()}
 /* ---- conta, papel e convite ---- */
 const AE={"auth/invalid-credential":"E-mail ou senha incorretos.","auth/wrong-password":"E-mail ou senha incorretos.","auth/user-not-found":"E-mail ou senha incorretos.","auth/invalid-login-credentials":"E-mail ou senha incorretos.","auth/email-already-in-use":"Este e-mail já tem conta. Toque em Entrar.","auth/weak-password":"A senha precisa ter pelo menos 6 caracteres.","auth/invalid-email":"E-mail inválido.","auth/missing-email":"Digite o seu e-mail.","auth/missing-password":"Digite a senha.","auth/network-request-failed":"Sem internet. Tente de novo.","auth/too-many-requests":"Muitas tentativas. Espere alguns minutos.","auth/operation-not-allowed":"O login por e-mail ainda não foi ativado no Firebase (Authentication > E-mail/senha)."};
 async function doAuth(kind){if(busyAct)return;const em=aEm.trim(),pw=aPw;msg="";busyAct=true;render();
@@ -369,8 +374,8 @@ function pillsHoje(){if(!S.pills.length)return"";const tk=S.taken[today()]||[];r
 const datasCard=()=>`<div class="card"><h2>${ic("drop")} Datas do ciclo</h2><button class="btn" data-a="start">Minha menstruação começou hoje</button>
 <div class="fg sec"><label class="mu full">Primeiro dia da última menstruação<input type="date" data-f="last" value="${esc(S.last)}"></label><label class="mu">Ciclo (dias)<input type="number" inputmode="numeric" data-f="cyc" value="${S.cyc}"></label><label class="mu">Menstruação (dias)<input type="number" inputmode="numeric" data-f="per" value="${S.per}"></label></div>${autocHtml()}</div>`;
 function lembCard(){const tk=S.taken[today()]||[];return`<div class="card"><h2>${ic("pill")} Lembretes (anticoncepcional e vitaminas)</h2>${S.pills.map((p,k)=>`<div class="pill"><button class="chip${tk.includes(k)?" on":""}" data-a="take" data-v="${k}">${tk.includes(k)?"Tomei":"Tomar"}</button><span>${escU(p.n)} <small class="mu">${esc(p.t)}</small></span><button class="x" data-a="delpill" data-v="${k}" aria-label="Apagar">✕</button></div>`).join("")||'<p class="mu">Nenhum lembrete ainda.</p>'}
-<div class="fg sec"><input id="pn" class="full" placeholder="Nome (ex.: anticoncepcional, vitamina)"><input id="pt" type="time" value="08:00"><button class="btn t" data-a="addpill">Adicionar</button></div>
-<p class="mu">No horário, você e ele recebem um aviso no celular (ative em Ajustes). Marque quando tomar.</p></div>`}
+<div class="fg sec"><input id="pn" class="full" placeholder="Nome (ex.: anticoncepcional, vitamina)"><input id="pt" type="time" step="300" value="08:00"><button class="btn t" data-a="addpill">Adicionar</button></div>
+<p class="mu">Um aviso por remédio, no horário cadastrado, para você e para ele. Se já marcou "Tomei", o aviso não vai.</p></div>`}
 function ciclo(){if(gestOn())return gestHome();if(lutoOn())return lutoHome();if(posOn())return posHome();const pausa=cicloPausa(),i=pausa?null:info(),t=today(),e=buildE();let h=lutoFimCard();
 h+=pausa?pausaCard(false):summary(i);
 if(!pausa&&(!i||i.late||i.to<=2))h+=`<button class="btn" style="margin:-4px 0 16px" data-a="start">Minha menstruação começou hoje</button>`;
@@ -663,7 +668,7 @@ try{await F.reauthenticateWithCredential(me,F.EmailAuthProvider.credential(me.em
 try{const uid=me.uid,own=mode=="owner"||(mode=="aceite"&&papelPend=="ela"),cid=casalId;
 unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];ready=false;
 await qP.catch(()=>{});await qE.catch(()=>{});
-if(own){if(cid)await F.deleteDoc(F.doc(db,"casais",cid)).catch(e=>console.warn(e));await F.deleteDoc(F.doc(db,"ela",uid))}
+if(own){if(cid)await F.deleteDoc(F.doc(db,"casais",cid)).catch(e=>console.warn(e));await F.deleteDoc(F.doc(db,"lembretes",uid)).catch(e=>console.warn(e));await F.deleteDoc(F.doc(db,"ela",uid))}
 else if(cid)await F.updateDoc(F.doc(db,"casais",cid),{ele:null,doEle:F.deleteField()}).catch(e=>console.warn(e));
 await F.deleteDoc(F.doc(db,"tokens",uid)).catch(e=>console.warn(e));await F.deleteDoc(F.doc(db,"usuarios",uid));
 try{Object.keys(localStorage).filter(k=>/^mare-/.test(k)&&k!="mare-cfg"&&k!="mare-pular-inst").forEach(k=>ls.set(k,null))}catch(e){}

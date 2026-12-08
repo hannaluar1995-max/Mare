@@ -17,6 +17,10 @@ const minutosAgora = (d = new Date()) => {
   const g = t => +p.find(x => x.type === t).value;
   return g("hour") * 60 + g("minute");
 };
+/* Horário do lembrete arredondado para cima, de 5 em 5 minutos (ex.: 08:07 vira 08:10) */
+const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+const slotDe = t => hhmm((Math.ceil((+t.slice(0, 2) * 60 + +t.slice(3)) / 5) * 5) % 1440);
+const slotsDe = pills => [...new Set((Array.isArray(pills) ? pills : []).filter(p => p && /^\d\d:\d\d$/.test(p.t || "")).map(p => slotDe(p.t)))].sort();
 const okData = s => typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s);
 const dias = (a, b) => Math.round((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5);
 
@@ -132,10 +136,21 @@ async function casaisComDados(fn) {
   }
 }
 
-/* Todo dia às 9h: TPM, menstruação prevista e atraso (para os dois) */
-exports.lembretesDiarios = onSchedule({ schedule: "0 9 * * *", timeZone: TZ }, async () => {
-  const t = hoje();
+/* Às 9h: TPM, menstruação prevista e atraso (para os dois) e atualização da lista de lembretes de remédio.
+   Às 21h: lembrete para ela registrar o dia, só se ainda não registrou nada. */
+exports.lembretesDiarios = onSchedule({ schedule: "0 9,21 * * *", timeZone: TZ }, async () => {
+  const t = hoje(), noite = minutosAgora() >= 20 * 60;
   await casaisComDados(async (id, C, S) => {
+    if (noite) {
+      if (S.lemb21 === false) return;
+      const L = S.logs && S.logs[t];
+      const registrou = !!(L && Object.values(L).some(v => (Array.isArray(v) && v.length) || (typeof v === "string" && v)));
+      if (!registrou && !(await jaEnviado(id, "registro", t)))
+        await enviar(C.ela, "Como foi o seu dia?", "Registre o humor e os sintomas no Maré. Leva menos de um minuto.", "registro");
+      return;
+    }
+    const sl = slotsDe(S.pills);
+    if (sl.length) await db.doc("lembretes/" + C.ela).set({ slots: sl, casal: id, atualizado: Date.now() }, { merge: true });
     // gravidez, período de cuidado depois de uma perda e espera da primeira menstruação: sem avisos do ciclo
     const G = S.gest || {};
     if (G.ativa) return;
@@ -160,30 +175,36 @@ exports.lembretesDiarios = onSchedule({ schedule: "0 9 * * *", timeZone: TZ }, a
   });
 });
 
-/* A cada 15 minutos: remédios no horário (para os dois) e, às 21h, lembrete para ela registrar o dia */
-exports.lembretesRemedios = onSchedule({ schedule: "*/15 * * * *", timeZone: TZ }, async () => {
-  const t = hoje(), agora = minutosAgora();
-  await casaisComDados(async (id, C, S) => {
-    if (agora >= 21 * 60 && agora < 21 * 60 + 15 && S.lemb21 !== false) {
-      const L = S.logs && S.logs[t];
-      const registrou = !!(L && Object.values(L).some(v => (Array.isArray(v) && v.length) || (typeof v === "string" && v)));
-      if (!registrou && !(await jaEnviado(id, "registro", t)))
-        await enviar(C.ela, "Como foi o seu dia?", "Registre o humor e os sintomas no Maré. Leva menos de um minuto.", "registro");
+/* Remédios: um aviso no horário cadastrado. A cada 5 minutos, lê só quem tem remédio marcado para aquele horário. */
+exports.lembretesRemedios = onSchedule({ schedule: "*/5 * * * *", timeZone: TZ }, async () => {
+  const t = hoje(), agora = minutosAgora(), slot = hhmm(agora - (agora % 5));
+  const q = await db.collection("lembretes").where("slots", "array-contains", slot).get();
+  for (const d of q.docs) {
+    try {
+      const uid = d.id, cid = String(d.get("casal") || "");
+      const p = await db.doc("ela/" + uid).get();
+      if (!p.exists) continue;
+      const S = p.data();
+      let ele = "", C = {};
+      if (cid) {
+        const c = await db.doc("casais/" + cid).get();
+        if (c.exists && c.get("ela") === uid) { C = c.data(); ele = C.ele || ""; }
+      }
+      const pills = Array.isArray(S.pills) ? S.pills : [];
+      const tomados = S.taken && Array.isArray(S.taken[t]) ? S.taken[t] : [];
+      for (let k = 0; k < pills.length; k++) {
+        const pl = pills[k];
+        if (!pl || !/^\d\d:\d\d$/.test(pl.t || "") || slotDe(pl.t) !== slot || tomados.includes(k)) continue;
+        if (await jaEnviado(cid || uid, `p${k}@${pl.t}`, t)) continue;
+        const nome = String(pl.n || "remédio").slice(0, 40);
+        await enviar(uid, `Hora de tomar: ${nome}`, "Depois de tomar, marque no Maré.", "p" + k);
+        // Para a parceria vai só o horário, sem o nome do remédio (privacidade).
+        if (ele) await enviar(ele, N(C, "ele", "Lembrete para ela"), N(C, "ele", "É a hora do remédio dela. Que tal lembrar com carinho?"), "p" + k);
+      }
+    } catch (e) {
+      console.error("lembrete", d.id, e);
     }
-    const pills = Array.isArray(S.pills) ? S.pills : [];
-    const tomados = S.taken && Array.isArray(S.taken[t]) ? S.taken[t] : [];
-    for (let k = 0; k < pills.length; k++) {
-      const pl = pills[k];
-      if (!pl || !/^\d\d:\d\d$/.test(pl.t || "")) continue;
-      const m = +pl.t.slice(0, 2) * 60 + +pl.t.slice(3);
-      if (m > agora || m <= agora - 15 || tomados.includes(k)) continue;
-      const nome = String(pl.n || "remédio").slice(0, 40);
-      if (await jaEnviado(id, `p${k}@${pl.t}`, t)) continue;
-      await enviar(C.ela, `Hora de tomar: ${nome}`, "Depois de tomar, marque no Maré.", "p" + k);
-      // Para a parceria vai só o horário, sem o nome do remédio (privacidade).
-      if (C.ele) await enviar(C.ele, N(C, "ele", "Lembrete para ela"), N(C, "ele", "É a hora do remédio dela. Que tal lembrar com carinho?"), "p" + k);
-    }
-  });
+  }
 });
 
 /* Mudanças no casal: libido alta, pedidos dela, respostas e recados dele */
