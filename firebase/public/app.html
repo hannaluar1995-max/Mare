@@ -66,7 +66,7 @@ ul{margin:6px 0 0;padding-left:20px}li{margin-bottom:5px}
 .cm.in-r{animation:inr .25s ease-out}.cm.in-l{animation:inl .25s ease-out}@keyframes inr{from{opacity:.3;transform:translateX(30px)}}@keyframes inl{from{opacity:.3;transform:translateX(-30px)}}@media(prefers-reduced-motion:reduce){.cm.in-r,.cm.in-l{animation:none}}
 .cd.per{background:#F28C82;color:#3a0f0b}.cd.ov{background:#2EC4B6;color:#04252B}.cd.tp{box-shadow:inset 0 0 0 2px #B79BE6}.cd.fe.tp{box-shadow:inset 0 0 0 2px #2EC4B6}.cd.pp{background:rgba(242,140,130,.55);color:#fff}.cd.fe{box-shadow:inset 0 0 0 2px var(--t)}.cd.td,.wk .td{outline:2px solid var(--sand);outline-offset:1px}.wk .sl{background:var(--t);color:#04252B}
 .cd.em{background:none;pointer-events:none}.cd u{position:absolute;bottom:3px;left:0;right:0;display:flex;justify-content:center;gap:2px;text-decoration:none}
-.cd u i{width:5px;height:5px;border-radius:50%}
+.cd u i{width:5px;height:5px;border-radius:50%}.cd .hr{position:absolute;top:3px;right:4px;width:12px;height:12px;color:#FF4D85;overflow:visible}.cd .hr path{stroke:#fff;stroke-width:2.4px;paint-order:stroke;stroke-linejoin:round}.hrl{display:inline-flex;width:12px;height:12px;color:#FF4D85;margin-right:6px;vertical-align:-1px}.hrl .hr{width:12px;height:12px}
 #nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(4,37,43,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--bd);z-index:5;justify-content:center}
 #nav::before{content:"";position:absolute;left:0;right:0;top:-14px;height:14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 14' preserveAspectRatio='none'%3E%3Cpath d='M0 14V8Q50 0 100 7T200 7T300 7T400 6V14Z' fill='%2304252B' fill-opacity='.82'/%3E%3C/svg%3E") 0 0/100% 100%;pointer-events:none}
 #nav button{flex:1;max-width:110px;border:0;background:none;color:var(--mu);font-weight:600;font-size:12px;border-radius:14px;padding:6px 2px;cursor:pointer;min-height:48px}
@@ -440,6 +440,8 @@ if(v=="pbebe")h+=S.pos?bebeCard(S.pos.ini,false):"";else if(v=="pexerc")h+=S.pos
 else if(v=="datas")h+=datasCard();else if(v=="lemb")h+=lembCard();else if(v=="recados")h+=pedidoCard();else if(v=="tenta")h+=tentaCard(false);else if(v=="roleta")h+=roletaV();
 else if(v=="gdatas")h+=g?gestDatas():"";else if(g)h+=gestSub(v,g,false);
 return h}
+const REL=new Set(["Protegido","Desprotegido","Coito interrompido","Sexo com dor"]),temRel=d=>G(d,"sex").some(o=>REL.has(o));
+const HEART=`<svg class="hr" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.4-4.5-9.5-9C1.1 8.2 3.1 4.8 6.6 4.8c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.5 0 5.5 3.4 4.1 6.7-2.1 4.5-7.5 9-7.5 9z" fill="currentColor"/></svg>`;
 function dots(d){const s=new Set();CATS.forEach(c=>{if(c.id!="flow"&&G(d,c.id).length)s.add(c.k)});return[...s].slice(0,4).map(k=>`<i style="background:${k}"></i>`).join("")}
 const okD=x=>typeof x=="string"&&/^\d{4}-\d\d-\d\d$/.test(x);
 /* datas do ciclo: menstruação, previsões, janela fértil e ovulação (ovulação = 15 dias antes da próxima menstruação) */
@@ -464,11 +466,11 @@ let calOff=0,calDir="";
 function calV(src){const own=!src,o=own?S:src,t=today(),D=cicloDatas(o,own?S.logs:null);
 const m=new Date();m.setDate(1);m.setMonth(m.getMonth()+calOff);const y=m.getFullYear(),mo=m.getMonth(),n=new Date(y,mo+1,0).getDate(),nome=(x=>x[0].toUpperCase()+x.slice(1))(m.toLocaleDateString("pt-BR",{month:"long",year:"numeric"}));
 let g="";for(let j=1;j<=n;j++){const d=`${y}-${String(mo+1).padStart(2,"0")}-${String(j).padStart(2,"0")}`;const cl=D.per.has(d)?" per":D.pp.has(d)?" pp":D.ov.has(d)?" ov":"";
-g+=`<button class="cd${cl}${D.fe.has(d)?" fe":""}${D.tp.has(d)&&!cl?" tp":""}${d==t?" td":""}"${own?` data-a="go" data-d="${d}"`:' tabindex="-1"'}>${j}${own?`<u>${dots(d)}</u>`:""}</button>`}
+g+=`<button class="cd${cl}${D.fe.has(d)?" fe":""}${D.tp.has(d)&&!cl?" tp":""}${d==t?" td":""}"${own?` data-a="go" data-d="${d}"`:' tabindex="-1"'}${own&&temRel(d)?' aria-label="'+j+', com relação"':""}>${j}${own&&temRel(d)?HEART:""}${own?`<u>${dots(d)}</u>`:""}</button>`}
 const h=`<div class="card" id="calbox"><div class="mh"><button class="arw" data-a="calm" data-v="-1" aria-label="Mês anterior">${ic("chevl",22)}</button><h2>${nome}</h2><button class="arw" data-a="calm" data-v="1" aria-label="Próximo mês">${ic("chevr",22)}</button></div>
 <div class="cm ${calDir}">${"DSTQQSS".split("").map(x=>`<span>${x}</span>`).join("")}${'<button class="cd em" tabindex="-1"></button>'.repeat(m.getDay())}${g}</div>
 <p class="mu" style="text-align:center;margin:10px 0 0">${calOff?`<button class="lnk" data-a="calm" data-v="0">Voltar para o mês atual</button>`:"Arraste para o lado para ver outros meses."}</p></div>
-<div class="leg" style="margin:-4px 2px 14px">${[["#F28C82","menstruação"],["rgba(242,140,130,.55)","prevista"],["#2EC4B6","ovulação"]].map(x=>`<span>${sw(x[0])}${x[1]}</span>`).join("")}<span><i class="sw" style="box-shadow:inset 0 0 0 2px #2EC4B6"></i>fértil</span><span><i class="sw" style="box-shadow:inset 0 0 0 2px #B79BE6"></i>TPM</span></div>`;
+<div class="leg" style="margin:-4px 2px 14px">${[["#F28C82","menstruação"],["rgba(242,140,130,.55)","prevista"],["#2EC4B6","ovulação"]].map(x=>`<span>${sw(x[0])}${x[1]}</span>`).join("")}<span><i class="sw" style="box-shadow:inset 0 0 0 2px #2EC4B6"></i>fértil</span><span><i class="sw" style="box-shadow:inset 0 0 0 2px #B79BE6"></i>TPM</span>${own?`<span><i class="hrl">${HEART}</i>relação</span>`:""}</div>`;
 calDir="";return h+proximas(D,own?S.modo:o.modo)+(own?`<p class="mu" style="text-align:center">Toque num dia para registrar ou ver o que você marcou.</p>`:"")}
 function mudaMes(v){if(v==0){calDir=calOff>0?"in-l":"in-r";calOff=0}else{calOff=Math.max(-24,Math.min(24,calOff+v));calDir=v>0?"in-r":"in-l"}render()}
 let tx=null;document.addEventListener("touchstart",e=>{tx=e.target.closest("#calbox")?[e.touches[0].clientX,e.touches[0].clientY]:null},{passive:true});
