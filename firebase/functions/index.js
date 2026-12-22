@@ -22,6 +22,25 @@ const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + Strin
 const slotDe = t => hhmm((Math.ceil((+t.slice(0, 2) * 60 + +t.slice(3)) / 5) * 5) % 1440);
 const slotsDe = pills => [...new Set((Array.isArray(pills) ? pills : []).filter(p => p && /^\d\d:\d\d$/.test(p.t || "")).map(p => slotDe(p.t)))].sort();
 const okData = s => typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s);
+const addDias = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+/* Consultas e exames da gestação: aviso na véspera às 20h e no dia (2 horas antes, ou às 7h se não houver horário).
+   Cada aviso vira uma chave "AAAA-MM-DDTHH:MM" (horário de Brasília), sempre de 5 em 5 minutos. */
+function avisosDoEvento(e) {
+  if (!e || !okData(e.d)) return [];
+  const r = [[addDias(e.d, -1) + "T20:00", "vespera"]];
+  if (/^\d\d:\d\d$/.test(e.hr || "")) {
+    let m = +e.hr.slice(0, 2) * 60 + +e.hr.slice(3) - 120, d = e.d;
+    m -= ((m % 5) + 5) % 5;
+    if (m < 0) { m += 1440; d = addDias(d, -1); }
+    r.push([d + "T" + hhmm(m), "antes"]);
+  } else r.push([e.d + "T07:00", "dia"]);
+  return r;
+}
+const agendaDe = (S, agora) => {
+  const G = (S && S.gest) || {};
+  if (!G.ativa || !Array.isArray(G.ev)) return [];
+  return [...new Set(G.ev.flatMap(e => avisosDoEvento(e).map(x => x[0])).filter(k => k > agora))].sort().slice(0, 60);
+};
 const dias = (a, b) => Math.round((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 864e5);
 
 /* Média dos últimos ciclos registrados (igual ao app) */
@@ -149,8 +168,8 @@ exports.lembretesDiarios = onSchedule({ schedule: "0 9,21 * * *", timeZone: TZ }
         await enviar(C.ela, "Como foi o seu dia?", "Registre o humor e os sintomas no Maré. Leva menos de um minuto.", "registro");
       return;
     }
-    const sl = slotsDe(S.pills);
-    if (sl.length) await db.doc("lembretes/" + C.ela).set({ slots: sl, casal: id, atualizado: Date.now() }, { merge: true });
+    const sl = slotsDe(S.pills), ag = agendaDe(S, t + "T" + hhmm(minutosAgora()));
+    if (sl.length || ag.length) await db.doc("lembretes/" + C.ela).set({ slots: sl, ag, casal: id, atualizado: Date.now() }, { merge: true });
     // gravidez, período de cuidado depois de uma perda e espera da primeira menstruação: sem avisos do ciclo
     const G = S.gest || {};
     if (G.ativa) return;
@@ -203,6 +222,38 @@ exports.lembretesRemedios = onSchedule({ schedule: "*/5 * * * *", timeZone: TZ }
       }
     } catch (e) {
       console.error("lembrete", d.id, e);
+    }
+  }
+});
+
+/* Consultas e exames: a cada 5 minutos, lê só quem tem um aviso de agenda marcado para este horário. */
+exports.lembretesAgenda = onSchedule({ schedule: "*/5 * * * *", timeZone: TZ }, async () => {
+  const t = hoje(), agora = minutosAgora(), chave = t + "T" + hhmm(agora - (agora % 5));
+  const q = await db.collection("lembretes").where("ag", "array-contains", chave).get();
+  for (const d of q.docs) {
+    try {
+      const uid = d.id, cid = String(d.get("casal") || "");
+      const p = await db.doc("ela/" + uid).get();
+      if (!p.exists) continue;
+      const S = p.data(), G = S.gest || {};
+      if (!G.ativa || !Array.isArray(G.ev)) continue;
+      let ele = "", C = {};
+      if (cid) {
+        const c = await db.doc("casais/" + cid).get();
+        if (c.exists && c.get("ela") === uid) { C = c.data(); ele = C.ele || ""; }
+      }
+      for (const e of G.ev) {
+        const av = avisosDoEvento(e).find(x => x[0] === chave);
+        if (!av) continue;
+        const tipo = String(e.t || "Consulta").slice(0, 20), nome = String(e.txt || "").slice(0, 80), loc = String(e.loc || "").slice(0, 80);
+        if (await jaEnviado(cid || uid, `ag:${e.d}${e.hr || ""}:${nome.slice(0, 30)}:${av[1]}`, t)) continue;
+        const corpo = nome + (e.hr ? " às " + e.hr : "") + (loc ? " · " + loc : "");
+        const quando = av[1] === "vespera" ? "Amanhã" : av[1] === "antes" ? "Daqui a 2 horas" : "Hoje";
+        await enviar(uid, `${quando}: ${tipo}`, corpo, "ag");
+        if (ele) await enviar(ele, N(C, "ele", `${quando}: ${tipo} dela`), corpo, "ag");
+      }
+    } catch (e) {
+      console.error("agenda", d.id, e);
     }
   }
 });
